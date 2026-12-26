@@ -7,6 +7,7 @@ use Filament\Forms\Components\KeyValue;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Schemas\Schema;
+use Illuminate\Support\Str;
 
 class UserForm
 {
@@ -16,13 +17,18 @@ class UserForm
             ->components([
                 TextInput::make('name')
                     ->label('Nama')
+                    ->trim()
+                    ->dehydrateStateUsing(fn ($state) => is_string($state) ? trim($state) : $state)
                     ->required()
-                    ->maxLength(255),
+                    ->minLength(2)
+                    ->maxLength(100),
                 TextInput::make('email')
+                    ->trim()
                     ->email()
+                    ->dehydrateStateUsing(fn ($state) => is_string($state) ? Str::lower(trim($state)) : $state)
                     ->required()
                     ->unique(ignoreRecord: true)
-                    ->maxLength(255),
+                    ->maxLength(150),
                 Select::make('role')
                     ->options(collect(UserRole::cases())->mapWithKeys(fn (UserRole $r) => [$r->value => strtoupper($r->value)]))
                     ->default(UserRole::Eo->value)
@@ -34,7 +40,7 @@ class UserForm
                     ->dehydrated(fn (?string $state): bool => filled($state))
                     ->minLength(8),
                 KeyValue::make('bank_details')
-                    ->label('Detail Bank (opsional)')
+                    ->label('Detail Bank (opsional, maks 5 pasang)')
                     ->nullable(),
             ]);
     }

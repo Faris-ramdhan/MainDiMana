@@ -32,26 +32,51 @@
             setupMap() {
                 const defaultLat = -6.9175;
                 const defaultLng = 107.6191;
-                const lat = parseFloat(this.$wire.get('data.latitude')) || defaultLat;
-                const lng = parseFloat(this.$wire.get('data.longitude')) || defaultLng;
+                const rawLat = parseFloat(this.$wire.get('data.latitude'));
+                const rawLng = parseFloat(this.$wire.get('data.longitude'));
+                const hasCoords = !Number.isNaN(rawLat) && !Number.isNaN(rawLng);
+                const centerLat = hasCoords ? rawLat : defaultLat;
+                const centerLng = hasCoords ? rawLng : defaultLng;
 
-                this.map = window.L.map(this.$refs.map).setView([lat, lng], 13);
+                this.map = window.L.map(this.$refs.map).setView([centerLat, centerLng], 12);
                 window.L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
                     attribution: '&copy; OpenStreetMap contributors',
                 }).addTo(this.map);
 
-                this.marker = window.L.marker([lat, lng], { draggable: true }).addTo(this.map);
-
-                const updateCoords = (pos) => {
-                    this.$wire.set('data.latitude', Number(pos.lat.toFixed(7)));
-                    this.$wire.set('data.longitude', Number(pos.lng.toFixed(7)));
+                const placeOrMove = (lat, lng) => {
+                    if (!this.marker) {
+                        this.marker = window.L.marker([lat, lng], { draggable: true }).addTo(this.map);
+                        this.marker.on('dragend', () => {
+                            const pos = this.marker.getLatLng();
+                            this.$wire.set('data.latitude', Number(pos.lat.toFixed(7)));
+                            this.$wire.set('data.longitude', Number(pos.lng.toFixed(7)));
+                        });
+                    } else {
+                        this.marker.setLatLng([lat, lng]);
+                    }
                 };
 
-                this.marker.on('dragend', () => updateCoords(this.marker.getLatLng()));
+                if (hasCoords) {
+                    placeOrMove(rawLat, rawLng);
+                }
+
                 this.map.on('click', (e) => {
-                    this.marker.setLatLng(e.latlng);
-                    updateCoords(e.latlng);
+                    placeOrMove(e.latlng.lat, e.latlng.lng);
+                    this.$wire.set('data.latitude', Number(e.latlng.lat.toFixed(7)));
+                    this.$wire.set('data.longitude', Number(e.latlng.lng.toFixed(7)));
                 });
+
+                const syncFromInputs = () => {
+                    const lat = parseFloat(this.$wire.get('data.latitude'));
+                    const lng = parseFloat(this.$wire.get('data.longitude'));
+                    if (!Number.isNaN(lat) && !Number.isNaN(lng) && lat >= -7.30 && lat <= -6.60 && lng >= 107.25 && lng <= 107.95) {
+                        placeOrMove(lat, lng);
+                        this.map.panTo([lat, lng]);
+                    }
+                };
+
+                this.$watch('$wire.data.latitude', syncFromInputs);
+                this.$watch('$wire.data.longitude', syncFromInputs);
 
                 setTimeout(() => this.map.invalidateSize(), 200);
             },
@@ -60,7 +85,7 @@
     >
         <div x-ref="map" style="height: 320px; width: 100%; border-radius: 0.5rem; z-index: 0;"></div>
         <p style="margin-top: 0.35rem; font-size: 0.75rem; color: #6b7280;">
-            Klik peta atau geser pin untuk menentukan lokasi. Pusat awal: Bandung.
+            Klik peta atau ketik koordinat di area Bandung Raya (lat -7.30..-6.60, lng 107.25..107.95).
         </p>
     </div>
 </x-dynamic-component>

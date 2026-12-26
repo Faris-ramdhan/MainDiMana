@@ -15,11 +15,16 @@ class PublicEventController extends Controller
     {
         $displayTz = config('app.display_timezone', 'Asia/Jakarta');
 
-        $weekend = $request->boolean('weekend');
-        $price = in_array($request->query('price'), ['free', 'paid'], true)
-            ? (string) $request->query('price')
+        $rawWeekend = $request->query('weekend');
+        $weekend = is_string($rawWeekend) && $rawWeekend === '1';
+
+        $rawPrice = $request->query('price');
+        $price = is_string($rawPrice) && in_array($rawPrice, ['free', 'paid'], true)
+            ? $rawPrice
             : null;
-        $genre = Genre::tryFrom((string) $request->query('genre'))?->value;
+
+        $rawGenre = $request->query('genre');
+        $genre = is_string($rawGenre) ? Genre::tryFrom($rawGenre)?->value : null;
 
         $events = Event::query()
             ->publicVisible()
@@ -41,8 +46,16 @@ class PublicEventController extends Controller
             'url' => route('events.show', $event->slug),
         ])->values();
 
+        $weekendEvents = Event::query()
+            ->publicVisible()
+            ->thisWeekend()
+            ->with('ticketTypes')
+            ->limit(4)
+            ->get();
+
         return view('events.index', [
             'events' => $events,
+            'weekendEvents' => $weekendEvents,
             'mapEvents' => $mapEvents,
             'genres' => Genre::cases(),
             'displayTz' => $displayTz,

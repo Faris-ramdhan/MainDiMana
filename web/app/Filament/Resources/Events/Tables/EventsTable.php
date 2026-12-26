@@ -69,7 +69,19 @@ class EventsTable
                             ->persistent()
                             ->send();
                     }),
-                DeleteAction::make(),
+                DeleteAction::make()
+                    ->using(function (Event $record): bool {
+                        $deleted = $record->deleteIfNoOrders();
+                        if (! $deleted) {
+                            Notification::make()
+                                ->title('Event tidak dapat dihapus')
+                                ->body('Event ini sudah memiliki pesanan sehingga riwayatnya tidak boleh dihapus.')
+                                ->danger()
+                                ->send();
+                        }
+
+                        return $deleted;
+                    }),
             ]);
     }
 }

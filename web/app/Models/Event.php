@@ -13,6 +13,8 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 #[Fillable([
@@ -140,6 +142,29 @@ class Event extends Model
         $this->save();
 
         return $plain;
+    }
+
+    public function deleteIfNoOrders(): bool
+    {
+        $posterPath = null;
+
+        $deleted = DB::transaction(function () use (&$posterPath): bool {
+            $locked = static::query()->whereKey($this->id)->lockForUpdate()->first();
+            if (! $locked || $locked->orders()->exists()) {
+                return false;
+            }
+
+            $posterPath = $locked->poster_path;
+            $locked->ticketTypes()->delete();
+
+            return (bool) $locked->delete();
+        }, 3);
+
+        if ($deleted && $posterPath) {
+            Storage::disk('public')->delete($posterPath);
+        }
+
+        return $deleted;
     }
 
     public function revertToDraftIfNeeded(User $actor): void

@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\Events\RelationManagers;
 
+use App\Enums\EventStatus;
 use App\Models\Event;
 use App\Models\TicketType;
 use App\Models\User;
@@ -9,6 +10,7 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
@@ -31,19 +33,30 @@ class TicketTypesRelationManager extends RelationManager
             ->components([
                 TextInput::make('name')
                     ->label('Nama Tiket')
+                    ->trim()
+                    ->dehydrateStateUsing(fn ($state) => is_string($state) ? trim($state) : $state)
                     ->required()
-                    ->maxLength(255),
+                    ->minLength(2)
+                    ->maxLength(60)
+                    ->unique(
+                        table: 'ticket_types',
+                        column: 'name',
+                        ignoreRecord: true,
+                        modifyRuleUsing: fn (\Illuminate\Validation\Rules\Unique $rule) => $rule->where('event_id', $this->getOwnerRecord()->getKey()),
+                    ),
                 TextInput::make('price')
                     ->label('Harga (Rp)')
                     ->numeric()
                     ->integer()
                     ->minValue(0)
+                    ->maxValue(100000000)
                     ->required(),
                 TextInput::make('quota')
                     ->label('Kuota')
                     ->numeric()
                     ->integer()
                     ->minValue(0)
+                    ->maxValue(100000)
                     ->required(),
                 TextInput::make('sold_count')
                     ->label('Terjual')
@@ -89,18 +102,31 @@ class TicketTypesRelationManager extends RelationManager
                             // Lock order: events -> ticket_types
                             $lockedEvent = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
 
+                            $name = trim((string) ($data['name'] ?? ''));
                             $price = (int) $data['price'];
                             $quota = (int) $data['quota'];
 
-                            if ($price < 0) {
-                                throw ValidationException::withMessages(['price' => 'Harga tidak boleh negatif.']);
+                            $nameLen = mb_strlen($name);
+                            if ($nameLen < 2 || $nameLen > 60) {
+                                throw ValidationException::withMessages(['name' => 'Nama tiket harus 2–60 karakter.']);
                             }
-                            if ($quota < 0) {
-                                throw ValidationException::withMessages(['quota' => 'Kuota tidak boleh negatif.']);
+                            if ($lockedEvent->ticketTypes()->where('name', $name)->exists()) {
+                                Notification::make()
+                                    ->title('Nama tiket sudah ada')
+                                    ->body("Nama tiket \"{$name}\" sudah digunakan pada event ini.")
+                                    ->danger()
+                                    ->send();
+                                throw ValidationException::withMessages(['name' => 'Nama tiket harus unik per event.']);
+                            }
+                            if ($price < 0 || $price > 100000000) {
+                                throw ValidationException::withMessages(['price' => 'Harga harus antara 0 dan 100.000.000.']);
+                            }
+                            if ($quota < 0 || $quota > 100000) {
+                                throw ValidationException::withMessages(['quota' => 'Kuota harus antara 0 dan 100.000.']);
                             }
 
                             $ticketType = $lockedEvent->ticketTypes()->create([
-                                'name' => $data['name'],
+                                'name' => $name,
                                 'price' => $price,
                                 'quota' => $quota,
                             ]);
@@ -124,22 +150,44 @@ class TicketTypesRelationManager extends RelationManager
                             $lockedEvent = Event::query()->whereKey($record->event_id)->lockForUpdate()->firstOrFail();
                             $locked = TicketType::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
 
+                            $name = trim((string) ($data['name'] ?? ''));
                             $price = (int) $data['price'];
                             $quota = (int) $data['quota'];
 
-                            if ($price < 0) {
-                                throw ValidationException::withMessages(['price' => 'Harga tidak boleh negatif.']);
+                            $nameLen = mb_strlen($name);
+                            if ($nameLen < 2 || $nameLen > 60) {
+                                throw ValidationException::withMessages(['name' => 'Nama tiket harus 2–60 karakter.']);
+                            }
+                            if ($lockedEvent->ticketTypes()->where('name', $name)->whereKeyNot($locked->id)->exists()) {
+                                Notification::make()
+                                    ->title('Nama tiket sudah ada')
+                                    ->body("Nama tiket \"{$name}\" sudah digunakan pada event ini.")
+                                    ->danger()
+                                    ->send();
+                                throw ValidationException::withMessages(['name' => 'Nama tiket harus unik per event.']);
+                            }
+                            if ($price < 0 || $price > 100000000) {
+                                throw ValidationException::withMessages(['price' => 'Harga harus antara 0 dan 100.000.000.']);
+                            }
+                            if ($quota < 0 || $quota > 100000) {
+                                throw ValidationException::withMessages(['quota' => 'Kuota harus antara 0 dan 100.000.']);
                             }
 
                             $minimumQuota = $locked->sold_count + $locked->reserved_count;
                             if ($quota < $minimumQuota) {
+                                Notification::make()
+                                    ->title('Kuota tidak valid')
+                                    ->body("Kuota tidak boleh lebih kecil dari {$minimumQuota} (terjual + dipesan).")
+                                    ->danger()
+                                    ->send();
+
                                 throw ValidationException::withMessages([
                                     'quota' => "Kuota tidak boleh lebih kecil dari {$minimumQuota} (terjual + dipesan).",
                                 ]);
                             }
 
                             $locked->fill([
-                                'name' => $data['name'],
+                                'name' => $name,
                                 'price' => $price,
                                 'quota' => $quota,
                             ]);
@@ -163,6 +211,22 @@ class TicketTypesRelationManager extends RelationManager
                             $locked = TicketType::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
 
                             if ($locked->orderItems()->exists()) {
+                                Notification::make()
+                                    ->title('Jenis tiket tidak dapat dihapus')
+                                    ->body('Jenis tiket ini sudah digunakan pada pesanan.')
+                                    ->danger()
+                                    ->send();
+
+                                return false;
+                            }
+
+                            if ($lockedEvent->status === EventStatus::Published && $lockedEvent->ticketTypes()->count() <= 1) {
+                                Notification::make()
+                                    ->title('Jenis tiket tidak dapat dihapus')
+                                    ->body('Event yang sudah dipublikasikan harus memiliki minimal satu jenis tiket.')
+                                    ->danger()
+                                    ->send();
+
                                 return false;
                             }
 

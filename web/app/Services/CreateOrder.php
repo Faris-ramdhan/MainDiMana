@@ -91,7 +91,7 @@ class CreateOrder
 
                     if ($tt->remaining() < $qty) {
                         throw ValidationException::withMessages([
-                            'items' => "Stok tiket {$tt->name} tidak mencukupi.",
+                            'items' => "Stok tiket {$tt->name} tidak mencukupi (sisa {$tt->remaining()}).",
                         ]);
                     }
 

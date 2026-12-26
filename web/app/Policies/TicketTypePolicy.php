@@ -2,6 +2,7 @@
 
 namespace App\Policies;
 
+use App\Enums\EventStatus;
 use App\Models\TicketType;
 use App\Models\User;
 
@@ -33,6 +34,17 @@ class TicketTypePolicy
             return false;
         }
 
-        return ! $ticketType->orderItems()->exists();
+        if ($ticketType->orderItems()->exists()) {
+            return false;
+        }
+
+        if (
+            $ticketType->event->status === EventStatus::Published
+            && $ticketType->event->ticketTypes()->count() <= 1
+        ) {
+            return false;
+        }
+
+        return true;
     }
 }

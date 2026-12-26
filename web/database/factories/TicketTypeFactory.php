@@ -15,7 +15,7 @@ class TicketTypeFactory extends Factory
     {
         return [
             'event_id' => Event::factory(),
-            'name' => fake()->randomElement(['Presale', 'Regular', 'VIP']),
+            'name' => fake()->randomElement(['Presale', 'Regular', 'VIP']).' '.fake()->unique()->numberBetween(1, 99999),
             'price' => fake()->randomElement([50000, 75000, 100000, 150000]),
             'quota' => fake()->numberBetween(50, 200),
             'sold_count' => 0,

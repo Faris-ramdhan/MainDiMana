@@ -12,6 +12,7 @@ if (configEl) {
     const manualInput = document.getElementById('manual-qr-input');
     const manualVerifyBtn = document.getElementById('manual-verify-btn');
     const resultBox = document.getElementById('result-box');
+    const resultIcon = document.getElementById('result-icon');
     const resultTitle = document.getElementById('result-title');
     const resultDetail = document.getElementById('result-detail');
 
@@ -23,16 +24,27 @@ if (configEl) {
     let cameraActive = false;
 
     const COLOR_MAP = {
-        green: ['bg-green-600', 'text-white', 'border-green-700'],
-        yellow: ['bg-amber-400', 'text-stone-950', 'border-amber-500'],
-        red: ['bg-red-600', 'text-white', 'border-red-700'],
-        gray: ['bg-stone-500', 'text-white', 'border-stone-600'],
-        idle: ['bg-stone-100', 'text-stone-700', 'border-stone-300'],
+        green: ['bg-lime-gig', 'text-ink', 'border-lime-gig'],
+        yellow: ['bg-amber-400', 'text-ink', 'border-amber-500'],
+        red: ['bg-orange-gig', 'text-ink', 'border-orange-gig'],
+        gray: ['bg-surface-raised', 'text-cream', 'border-line'],
+        idle: ['bg-surface', 'text-cream', 'border-line'],
+    };
+
+    const ICON_MAP = {
+        green: '<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>',
+        yellow: '<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/></svg>',
+        red: '<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>',
+        gray: '<svg class="w-12 h-12" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M18.364 5.636a9 9 0 010 12.728M5.636 5.636a9 9 0 000 12.728M12 12h.01"/></svg>',
+        idle: '<svg class="w-10 h-10 opacity-70" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4h6v6H4V4zm10 0h6v6h-6V4zM4 14h6v6H4v-6zm10 0h3v3h-3v-3zm3 3h3v3h-3v-3z"/></svg>',
     };
 
     function showResult(tone, title, detail) {
         Object.values(COLOR_MAP).flat().forEach((cls) => resultBox.classList.remove(cls));
         (COLOR_MAP[tone] || COLOR_MAP.idle).forEach((cls) => resultBox.classList.add(cls));
+        if (resultIcon) {
+            resultIcon.innerHTML = ICON_MAP[tone] || ICON_MAP.idle;
+        }
         resultTitle.textContent = title;
         resultDetail.textContent = detail;
     }
@@ -138,6 +150,9 @@ if (configEl) {
         recentScans.set(trimmed, now);
         showResult('idle', 'Memeriksa...', 'Menghubungi ticket-engine...');
 
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+
         try {
             const response = await fetch(cfg.verify_url, {
                 method: 'POST',
@@ -145,6 +160,7 @@ if (configEl) {
                     'Content-Type': 'application/json',
                     'X-Gate-Token': token,
                 },
+                signal: controller.signal,
                 body: JSON.stringify({
                     event_id: Number(parsed.event_id),
                     ticket_code: String(parsed.ticket_code),
@@ -166,10 +182,10 @@ if (configEl) {
                     `${data.buyer_name || ''} — ${data.ticket_type_name || ''}`.trim(),
                 );
             } else if (response.status === 409) {
-                if (data.code === 'ticket_already_used') {
+                if (data.code === 'TICKET_USED') {
                     const when = data.checked_in_at ? formatWibAndAgo(data.checked_in_at) : 'waktu tidak diketahui';
                     showResult('yellow', 'SUDAH DIPAKAI', `Check-in pada ${when}.`);
-                } else if (data.code === 'ticket_void') {
+                } else if (data.code === 'TICKET_VOID') {
                     showResult('yellow', 'TIKET DIBATALKAN', data.error || 'Tiket berstatus void.');
                 } else {
                     showResult('yellow', 'KONFLIK', data.error || 'Tiket tidak dapat dipakai.');
@@ -182,12 +198,21 @@ if (configEl) {
                 showResult('red', 'GATE DITUTUP (403)', data.error || 'Gate belum dibuka atau sudah ditutup.');
             } else if (response.status === 404) {
                 showResult('red', 'TIDAK VALID (404)', data.error || 'Tiket tidak ditemukan atau signature palsu.');
+            } else if (response.status === 413) {
+                showResult('red', 'DATA TERLALU BESAR (413)', data.error || 'Ukuran payload melebihi batas.');
+            } else if (response.status === 503) {
+                showResult('gray', 'DATABASE SIBUK (503)', data.error || 'Layanan sedang tidak tersedia.');
             } else {
                 showResult('red', `GAGAL (${response.status})`, data.error || 'Terjadi kesalahan server.');
             }
-        } catch {
-            showResult('gray', 'SERVER TIDAK TERHUBUNG', 'Tidak dapat menghubungi ticket-engine. Pastikan server menyala.');
+        } catch (err) {
+            if (err && err.name === 'AbortError') {
+                showResult('gray', 'TIMEOUT', 'Permintaan ke ticket-engine melewati batas waktu. Coba lagi.');
+            } else {
+                showResult('gray', 'SERVER TIDAK TERHUBUNG', 'Tidak dapat menghubungi ticket-engine. Pastikan server menyala.');
+            }
         } finally {
+            clearTimeout(timeoutId);
             inFlight = false;
         }
     }
@@ -219,8 +244,14 @@ if (configEl) {
             );
             cameraActive = true;
             toggleCameraBtn.textContent = 'Hentikan Kamera';
-        } catch {
-            showResult('red', 'Kamera Gagal Dibuka', 'Izinkan akses kamera atau gunakan input manual di bawah.');
+        } catch (err) {
+            if (err && err.name === 'NotAllowedError') {
+                showResult('red', 'Izin Kamera Ditolak', 'Aktifkan izin kamera di browser atau gunakan input manual.');
+            } else if (err && err.name === 'NotFoundError') {
+                showResult('red', 'Kamera Tidak Ditemukan', 'Perangkat tidak memiliki kamera. Gunakan input manual.');
+            } else {
+                showResult('red', 'Kamera Gagal Dibuka', 'Izinkan akses kamera atau gunakan input manual di bawah.');
+            }
         }
     });
 }

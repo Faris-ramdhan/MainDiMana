@@ -191,7 +191,7 @@ class AdminPanelTest extends TestCase
             ->test(EditEvent::class, ['record' => $eventWithoutTickets->id])
             ->fillForm(['status' => EventStatus::Published->value])
             ->call('save')
-            ->assertHasErrors(['status']);
+            ->assertHasFormErrors(['status']);
 
         $this->assertSame(EventStatus::Draft, $eventWithoutTickets->refresh()->status);
 
@@ -205,7 +205,7 @@ class AdminPanelTest extends TestCase
             ->test(EditEvent::class, ['record' => $pastEvent->id])
             ->fillForm(['status' => EventStatus::Published->value])
             ->call('save')
-            ->assertHasErrors(['status']);
+            ->assertHasFormErrors(['status']);
 
         $this->assertSame(EventStatus::Draft, $pastEvent->refresh()->status);
 

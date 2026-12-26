@@ -28,6 +28,14 @@ class UserPolicy
 
     public function delete(User $user, User $model): bool
     {
-        return $user->isAdmin() && $user->id !== $model->id;
+        if (! $user->isAdmin() || $user->id === $model->id) {
+            return false;
+        }
+
+        if ($model->events()->exists()) {
+            return false;
+        }
+
+        return true;
     }
 }
