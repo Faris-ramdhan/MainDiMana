@@ -13,6 +13,7 @@ use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -57,43 +58,48 @@ class EditEvent extends EditRecord
         $requestedUserId = $data['user_id'] ?? null;
         unset($data['user_id']);
 
-        if ($user->isAdmin() && $requestedUserId !== null) {
-            if (! User::query()->whereKey((int) $requestedUserId)->exists()) {
-                throw ValidationException::withMessages(['user_id' => 'Pemilik event tidak valid.']);
-            }
-            $record->user_id = (int) $requestedUserId;
-        }
+        return DB::transaction(function () use ($record, $user, $data, $requestedStatus, $requestedUserId) {
+            /** @var Event $locked */
+            $locked = Event::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
 
-        $record->fill($data);
-
-        if ($user->isAdmin() && $requestedStatus !== null) {
-            $newStatus = EventStatus::from($requestedStatus);
-
-            if ($newStatus === EventStatus::Published) {
-                $endTime = $record->end_time instanceof Carbon
-                    ? $record->end_time
-                    : Carbon::parse($record->end_time, 'UTC');
-
-                if (! $record->ticketTypes()->exists()) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Event harus memiliki minimal satu jenis tiket sebelum dipublikasikan.',
-                    ]);
+            if ($user->isAdmin() && $requestedUserId !== null) {
+                if (! User::query()->whereKey((int) $requestedUserId)->exists()) {
+                    throw ValidationException::withMessages(['user_id' => 'Pemilik event tidak valid.']);
                 }
-
-                if ($endTime->isPast()) {
-                    throw ValidationException::withMessages([
-                        'status' => 'Event yang sudah lewat tidak dapat dipublikasikan.',
-                    ]);
-                }
+                $locked->user_id = (int) $requestedUserId;
             }
 
-            $record->status = $newStatus;
-        } elseif ($user->isEo() && in_array($record->status, [EventStatus::Published, EventStatus::Rejected], true)) {
-            $record->status = EventStatus::Draft;
-        }
+            $locked->fill($data);
 
-        $record->save();
+            if ($user->isAdmin() && $requestedStatus !== null) {
+                $newStatus = EventStatus::from($requestedStatus);
 
-        return $record;
+                if ($newStatus === EventStatus::Published) {
+                    $endTime = $locked->end_time instanceof Carbon
+                        ? $locked->end_time
+                        : Carbon::parse($locked->end_time, 'UTC');
+
+                    if (! $locked->ticketTypes()->exists()) {
+                        throw ValidationException::withMessages([
+                            'status' => 'Event harus memiliki minimal satu jenis tiket sebelum dipublikasikan.',
+                        ]);
+                    }
+
+                    if ($endTime->isPast()) {
+                        throw ValidationException::withMessages([
+                            'status' => 'Event yang sudah lewat tidak dapat dipublikasikan.',
+                        ]);
+                    }
+                }
+
+                $locked->status = $newStatus;
+            } elseif ($user->isEo() && in_array($locked->status, [EventStatus::Published, EventStatus::Rejected], true)) {
+                $locked->status = EventStatus::Draft;
+            }
+
+            $locked->save();
+
+            return $locked;
+        }, 3);
     }
 }

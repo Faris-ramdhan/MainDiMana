@@ -17,6 +17,7 @@ class OrderFactory extends Factory
     {
         return [
             'order_code' => (string) Str::ulid(),
+            'idempotency_key' => (string) Str::uuid(),
             'event_id' => Event::factory()->published(),
             'buyer_name' => fake()->name(),
             'buyer_email' => fake()->safeEmail(),

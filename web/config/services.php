@@ -35,4 +35,9 @@ return [
         ],
     ],
 
+    'ticket_engine' => [
+        'url' => env('TICKET_ENGINE_URL', 'http://127.0.0.1:8080'),
+        'internal_api_key' => env('INTERNAL_API_KEY'),
+    ],
+
 ];

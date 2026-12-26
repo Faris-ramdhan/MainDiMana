@@ -6,6 +6,7 @@ use App\Enums\EventStatus;
 use App\Enums\Genre;
 use App\Models\Event;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
 
 class PublicEventController extends Controller
@@ -65,6 +66,7 @@ class PublicEventController extends Controller
             'event' => $event,
             'displayTz' => config('app.display_timezone', 'Asia/Jakarta'),
             'isFinished' => $event->end_time->isPast(),
+            'idempotencyKey' => (string) Str::uuid(),
         ]);
     }
 }

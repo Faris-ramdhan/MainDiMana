@@ -62,7 +62,7 @@
                 <h2 class="text-lg font-semibold text-stone-900 mb-3">Jenis Tiket</h2>
                 @if ($event->ticketTypes->isEmpty())
                     <p class="text-sm text-stone-500">Belum ada jenis tiket tersedia.</p>
-                @else
+                @elseif ($isFinished)
                     <div class="divide-y divide-stone-200">
                         @foreach ($event->ticketTypes as $ticketType)
                             @php($remaining = $ticketType->remaining())
@@ -83,6 +83,74 @@
                             </div>
                         @endforeach
                     </div>
+                @else
+                    @if ($errors->any())
+                        <div class="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+                            <ul class="list-disc list-inside space-y-1">
+                                @foreach ($errors->all() as $error)
+                                    <li>{{ $error }}</li>
+                                @endforeach
+                            </ul>
+                        </div>
+                    @endif
+
+                    <form method="POST" action="{{ route('orders.store', $event->slug) }}" class="space-y-4">
+                        @csrf
+                        <input type="hidden" name="idempotency_key" value="{{ old('idempotency_key', $idempotencyKey) }}">
+
+                        <div class="divide-y divide-stone-200">
+                            @foreach ($event->ticketTypes as $i => $ticketType)
+                                @php($remaining = $ticketType->remaining())
+                                <div class="py-3 flex items-center justify-between gap-4">
+                                    <div>
+                                        <p class="font-medium text-stone-900">{{ $ticketType->name }}</p>
+                                        <p class="text-xs text-stone-500">
+                                            {{ $ticketType->price === 0 ? 'Gratis' : 'Rp '.number_format($ticketType->price, 0, ',', '.') }}
+                                            &middot;
+                                            @if ($remaining > 0)
+                                                Sisa {{ $remaining }} tiket
+                                            @else
+                                                <span class="text-red-600 font-semibold">Habis</span>
+                                            @endif
+                                        </p>
+                                    </div>
+                                    <div>
+                                        <input type="hidden" name="items[{{ $i }}][ticket_type_id]" value="{{ $ticketType->id }}">
+                                        <input
+                                            type="number"
+                                            name="items[{{ $i }}][quantity]"
+                                            min="0"
+                                            max="{{ min(5, max(0, $remaining)) }}"
+                                            value="{{ old("items.{$i}.quantity", 0) }}"
+                                            @disabled($remaining <= 0)
+                                            class="w-20 rounded-lg border border-stone-300 px-2 py-1.5 text-sm text-center disabled:bg-stone-100"
+                                        >
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+
+                        <p class="text-xs text-stone-500">Maksimal 5 tiket per pesanan. Stok ditahan 15 menit.</p>
+
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                            <div class="sm:col-span-2">
+                                <label for="buyer_name" class="block text-xs font-medium text-stone-700 mb-1">Nama Lengkap</label>
+                                <input id="buyer_name" type="text" name="buyer_name" value="{{ old('buyer_name') }}" required class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm">
+                            </div>
+                            <div>
+                                <label for="buyer_email" class="block text-xs font-medium text-stone-700 mb-1">Email</label>
+                                <input id="buyer_email" type="email" name="buyer_email" value="{{ old('buyer_email') }}" required class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm">
+                            </div>
+                            <div>
+                                <label for="buyer_whatsapp" class="block text-xs font-medium text-stone-700 mb-1">WhatsApp</label>
+                                <input id="buyer_whatsapp" type="text" name="buyer_whatsapp" placeholder="081234567890" value="{{ old('buyer_whatsapp') }}" required class="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm">
+                            </div>
+                        </div>
+
+                        <button type="submit" class="w-full sm:w-auto bg-amber-600 hover:bg-amber-700 text-white font-medium text-sm px-5 py-2.5 rounded-lg">
+                            Pesan Tiket
+                        </button>
+                    </form>
                 @endif
             </div>
         </div>

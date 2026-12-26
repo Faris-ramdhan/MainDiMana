@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 #[Fillable([
     'order_code',
+    'idempotency_key',
     'event_id',
     'buyer_name',
     'buyer_email',
@@ -33,6 +34,7 @@ class Order extends Model
             'status' => OrderStatus::class,
             'expires_at' => 'datetime',
             'paid_at' => 'datetime',
+            'ticket_sent_at' => 'datetime',
         ];
     }
 

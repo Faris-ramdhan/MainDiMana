@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Events\RelationManagers;
 
 use App\Models\Event;
 use App\Models\TicketType;
+use App\Models\User;
 use Filament\Actions\CreateAction;
 use Filament\Actions\DeleteAction;
 use Filament\Actions\EditAction;
@@ -80,11 +81,14 @@ class TicketTypesRelationManager extends RelationManager
                     ->using(function (array $data): Model {
                         /** @var Event $event */
                         $event = $this->getOwnerRecord();
-                        /** @var \App\Models\User $user */
+                        /** @var User $user */
                         $user = Auth::user();
                         Gate::authorize('update', $event);
 
                         return DB::transaction(function () use ($event, $user, $data) {
+                            // Lock order: events -> ticket_types
+                            $lockedEvent = Event::query()->whereKey($event->id)->lockForUpdate()->firstOrFail();
+
                             $price = (int) $data['price'];
                             $quota = (int) $data['quota'];
 
@@ -95,28 +99,31 @@ class TicketTypesRelationManager extends RelationManager
                                 throw ValidationException::withMessages(['quota' => 'Kuota tidak boleh negatif.']);
                             }
 
-                            $ticketType = $event->ticketTypes()->create([
+                            $ticketType = $lockedEvent->ticketTypes()->create([
                                 'name' => $data['name'],
                                 'price' => $price,
                                 'quota' => $quota,
                             ]);
 
-                            $event->revertToDraftIfNeeded($user);
+                            $lockedEvent->revertToDraftIfNeeded($user);
 
                             return $ticketType;
-                        });
+                        }, 3);
                     }),
             ])
             ->recordActions([
                 EditAction::make()
                     ->using(function (Model $record, array $data): Model {
                         /** @var TicketType $record */
-                        /** @var \App\Models\User $user */
+                        /** @var User $user */
                         $user = Auth::user();
                         Gate::authorize('update', $record);
 
                         return DB::transaction(function () use ($record, $user, $data) {
+                            // Lock order: events -> ticket_types
+                            $lockedEvent = Event::query()->whereKey($record->event_id)->lockForUpdate()->firstOrFail();
                             $locked = TicketType::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
+
                             $price = (int) $data['price'];
                             $quota = (int) $data['quota'];
 
@@ -138,17 +145,34 @@ class TicketTypesRelationManager extends RelationManager
                             ]);
                             $locked->save();
 
-                            $locked->event->revertToDraftIfNeeded($user);
+                            $lockedEvent->revertToDraftIfNeeded($user);
 
                             return $locked;
-                        });
+                        }, 3);
                     }),
                 DeleteAction::make()
-                    ->after(function (Model $record): void {
+                    ->using(function (Model $record): bool {
                         /** @var TicketType $record */
-                        /** @var \App\Models\User $user */
+                        /** @var User $user */
                         $user = Auth::user();
-                        $record->event->revertToDraftIfNeeded($user);
+                        Gate::authorize('delete', $record);
+
+                        return DB::transaction(function () use ($record, $user) {
+                            // Lock order: events -> ticket_types
+                            $lockedEvent = Event::query()->whereKey($record->event_id)->lockForUpdate()->firstOrFail();
+                            $locked = TicketType::query()->whereKey($record->id)->lockForUpdate()->firstOrFail();
+
+                            if ($locked->orderItems()->exists()) {
+                                return false;
+                            }
+
+                            $deleted = (bool) $locked->delete();
+                            if ($deleted) {
+                                $lockedEvent->revertToDraftIfNeeded($user);
+                            }
+
+                            return $deleted;
+                        }, 3);
                     }),
             ]);
     }
